@@ -1,6 +1,6 @@
 import type { ConfigService } from '@nestjs/config';
 
-import { Stage1Status } from '../../dependencies/enum/database.enum.js';
+import { AnalysisMode, Stage1Status } from '../../dependencies/enum/database.enum.js';
 import { AiService } from './ai.service.js';
 
 const config = (values: Record<string, unknown>) => ({ get: (key: string) => values[key] }) as unknown as ConfigService;
@@ -40,7 +40,7 @@ describe('AiService', () => {
     const prediction = await service.predict(Buffer.from('img'), 'image/png', 'hash');
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe('http://core:8001/predict?grad_cam=true');
+    expect(url).toBe('http://core:8001/predict?grad_cam=true&mode=full');
     expect((init.headers as Record<string, string>)['x-api-key']).toBe('k');
     expect(prediction).toMatchObject({
       hasDR: true,
@@ -60,6 +60,33 @@ describe('AiService', () => {
     expect(prediction.gradCamPng?.toString()).toBe('png');
   });
 
+  it('stage2 mode sends the mode and maps a response with no stage 1', async () => {
+    const body = {
+      mode: 'stage2',
+      model_version: 'densenet121-stage2',
+      stage1: null,
+      stage2: {
+        level: 2,
+        label: 'Moderate',
+        confidence: 0.61,
+        probabilities: [0.05, 0.1, 0.61, 0.14, 0.1],
+        grad_cam_png_base64: Buffer.from('cam2').toString('base64'),
+      },
+      grad_cam_class: null,
+      grad_cam_png_base64: null,
+      processing_ms: 1100,
+    };
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const service = new AiService(config({ 'app.ai.mode': 'remote', 'app.ai.url': 'http://core:8001' }));
+
+    const prediction = await service.predict(Buffer.from('img'), 'image/png', 'hash', AnalysisMode.STAGE2);
+
+    expect((fetchMock.mock.calls[0] as [string])[0]).toBe('http://core:8001/predict?grad_cam=true&mode=stage2');
+    expect(prediction).toMatchObject({ hasDR: null, stage1Status: null, findings: [], predictedLevel: 2, confidence: 0.61, gradCamClass: null });
+    expect(prediction.gradCamPng?.toString()).toBe('cam2');
+  });
+
   it('turns a 422 from core into a non-retryable error', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ detail: 'bad image' }), { status: 422 })));
     const service = new AiService(config({ 'app.ai.mode': 'remote', 'app.ai.url': 'http://core:8001' }));
@@ -74,5 +101,15 @@ describe('AiService', () => {
     expect(Object.values(Stage1Status)).toContain(prediction.stage1Status);
     expect(prediction.findings).toHaveLength(8);
     expect(prediction.topFinding).not.toBeNull();
+  });
+
+  it('mock stage2 mode returns a grade and no stage 1', async () => {
+    const service = new AiService(config({ 'app.ai.mode': 'mock' }));
+    const prediction = await service.predict(Buffer.from('img'), 'image/png', 'ab'.repeat(32), AnalysisMode.STAGE2);
+
+    expect(prediction.hasDR).toBeNull();
+    expect(prediction.findings).toHaveLength(0);
+    expect([0, 1, 2, 3, 4]).toContain(prediction.predictedLevel);
+    expect(prediction.probabilities).toHaveLength(5);
   });
 });

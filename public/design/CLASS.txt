@@ -2,19 +2,27 @@ RetinaCare — Class Diagrams
 ===========================
 
 Notation : Mermaid classDiagram (paste a block into https://mermaid.live to see it drawn).
-Sections : 1. Domain model (the Mongoose schema classes in source/database/model)
-           2. Enumerations
-           3. Data-access layer (repositories)
-           4. Application layer (controllers, services, CQRS, policies, shared services)
+Source   : server/source, read from the Mongoose @Schema classes, enums, repositories,
+           controllers, and services. Optional fields are marked with ?.
+           select:false fields are drawn private (-).
+Sections : 1. Domain model (source/database/model)
+           2. Enumerations (source/dependencies/enum)
+           3. Data-access layer (source/database/repository, wired in DatabaseModule)
+           4. Application layer (controllers, services, the CQRS class each one dispatches)
+           5. Controller -> Model dependencies (which model each controller reads or writes)
 
 Visibility : + public, - private, # protected.   Multiplicity is written on each association.
+
+Every @Schema({ timestamps: true }) class also has _id, __v, createdAt and updatedAt.
+Those four are not repeated below. RefreshToken and RefreshTokenRevocation do not use
+the timestamps plugin: their dates are the fields drawn on the class, and _id is a string.
 
 
 1. Domain model
 ---------------
 
-Each class is a `@Schema` class. Every class also has _id, __v, createdAt and updatedAt (not repeated
-below). `Types.ObjectId` references are drawn as associations rather than as attributes.
+ObjectId refs are associations, not attributes. Embedded subdocuments (_id: false) are
+classes marked <<embedded>>.
 
 ```mermaid
 classDiagram
@@ -26,7 +34,6 @@ classDiagram
         -string passwordHash
         +string city
         +string phone
-        +string avatarKey
         +string avatarUrl
         +SystemRoleEnum role
         +AuthProviderEnum provider
@@ -35,6 +42,7 @@ classDiagram
         +Date consentAcceptedAt
         +boolean isActive
         +string language
+        +DoctorVerificationStatus doctorStatus
     }
 
     class Patient {
@@ -44,6 +52,15 @@ classDiagram
         +string emergencyContact
         +number diabetesSince
         +string medicalNotes
+    }
+
+    class LicenseDocument {
+        <<embedded>>
+        -string key
+        +string originalName
+        +string mimeType
+        +number size
+        +Date uploadedAt
     }
 
     class Doctor {
@@ -69,7 +86,7 @@ classDiagram
     class FundusImage {
         +EyeSide eye
         +ImageSource source
-        -string storageKey
+        +string storageKey
         +string mimeType
         +number size
         +string sha256
@@ -82,16 +99,22 @@ classDiagram
         +AnalysisStatus status
         +boolean hasDR
         +number stage1Confidence
+        +number drProbability
+        +number drThreshold
+        +Stage1Status stage1Status
+        +string[] shownFindings
+        +string topFinding
+        +string gradCamClass
         +DRLevel predictedLevel
         +number confidence
         +number[] probabilities
-        -string gradCamKey
         +string modelVersion
         +boolean isMock
         +string error
         +number attempts
         +number processingMs
         +Date completedAt
+        +Date reviewedAt
     }
 
     class AnalysisFinding {
@@ -125,12 +148,37 @@ classDiagram
         +ReportStatus status
         +Date sentAt
         +Date viewedAt
+        -string pdfKey
+        +number pdfSize
     }
 
     class DoctorAvailability {
         +Date startAt
         +Date endAt
         +boolean isBooked
+    }
+
+    class RescheduleEntry {
+        <<embedded>>
+        +Date from
+        +Date to
+        +RescheduleReason reason
+        +string note
+        +SystemRoleEnum byRole
+        +Date at
+    }
+
+    class AppointmentChangeRequest {
+        <<embedded>>
+        +AppointmentRequestType type
+        +AppointmentRequestStatus status
+        +string reason
+        +RescheduleReason rescheduleReason
+        +Date scheduledAt
+        +Date endAt
+        +Date requestedAt
+        +Date decidedAt
+        +string decisionNote
     }
 
     class Appointment {
@@ -162,12 +210,31 @@ classDiagram
         +string link
         +ObjectId resourceId
         +Date emailedAt
+        +Date pushedAt
+    }
+
+    class RefreshToken {
+        +string _id
+        +string familyId
+        +string userId
+        +Date createdAt
+        +Date expiresAt
+        +Date familyExpiresAt
+        +Date usedAt
+        +object claims
+    }
+
+    class RefreshTokenRevocation {
+        +string _id
+        +Date revokedAt
+        +Date familyExpiresAt
     }
 
     User "1" -- "0..1" Patient : user
-    User "1" -- "0..1" Doctor : user
     User "1" <-- "0..*" Patient : createdBy
-    User "1" <-- "0..*" Doctor : verifiedBy (admin)
+    User "1" -- "0..1" Doctor : user
+    User "1" <-- "0..*" Doctor : verifiedBy
+    Doctor "1" *-- "0..*" LicenseDocument : licenseDocuments
 
     User "1" <-- "0..*" DoctorPatient : doctor
     User "1" <-- "0..*" DoctorPatient : patient
@@ -177,146 +244,230 @@ classDiagram
     User "1" <-- "0..*" FundusImage : uploadedBy
 
     FundusImage "1" <-- "0..*" Analysis : image
-    User "1" <-- "0..*" Analysis : doctor / patient
+    User "1" <-- "0..*" Analysis : doctor
+    User "1" <-- "0..*" Analysis : patient
     Analysis "1" *-- "0..*" AnalysisFinding : findings
     Analysis "1" *-- "0..*" AnalysisHistoryEntry : history
     AnalysisHistoryEntry "0..*" --> "0..1" User : by
 
     Analysis "1" <-- "0..*" DoctorReview : analysis
-    User "1" <-- "0..*" DoctorReview : doctor / patient
+    User "1" <-- "0..*" DoctorReview : doctor
+    User "1" <-- "0..*" DoctorReview : patient
 
-    Analysis "1" <-- "0..*" Report : analysis
-    DoctorReview "0..1" <-- "0..1" Report : review
-    User "1" <-- "0..*" Report : doctor / patient
+    Analysis "1" <-- "0..1" Report : analysis
+    DoctorReview "1" <-- "0..*" Report : review
+    User "1" <-- "0..*" Report : doctor
+    User "1" <-- "0..*" Report : patient
 
     User "1" <-- "0..*" DoctorAvailability : doctor
-    DoctorAvailability "0..1" -- "0..1" Appointment : slot / appointment
-    User "1" <-- "0..*" Appointment : doctor / patient / cancelledBy
+    DoctorAvailability "0..1" -- "0..1" Appointment : appointment / slot
+
+    User "1" <-- "0..*" Appointment : doctor
+    User "1" <-- "0..*" Appointment : patient
+    User "1" <-- "0..*" Appointment : cancelledBy
+    Appointment "1" *-- "0..*" RescheduleEntry : rescheduleHistory
+    RescheduleEntry "0..*" --> "1" User : by
+    Appointment "1" *-- "0..1" AppointmentChangeRequest : changeRequest
+    AppointmentChangeRequest "0..*" --> "0..1" DoctorAvailability : slot
+    AppointmentChangeRequest "0..*" --> "1" User : requestedBy
+    AppointmentChangeRequest "0..*" --> "0..1" User : decidedBy
 
     Conversation "0..*" --> "2" User : participants
+    Conversation "0..*" --> "1" User : doctor
+    Conversation "0..*" --> "1" User : patient
     Conversation "1" *-- "0..*" Message : conversation
     Conversation "0..1" --> "0..1" Message : lastMessage
     Message "0..*" --> "1" User : sender
-    Message "0..*" --> "0..*" User : deliveredTo / readBy
+    Message "0..*" --> "0..*" User : deliveredTo
+    Message "0..*" --> "0..*" User : readBy
 
     User "1" <-- "0..*" Notification : recipient
+    RefreshToken "0..*" --> "1" User : userId
 ```
 
-Rules carried by the model:
-  - A User has role admin, doctor or patient. Doctors and patients get one profile document
-    (Doctor / Patient). Admins have no profile.
-  - A Doctor can use the doctor panel only when verificationStatus = approved.
-  - Analysis runs in two stages: stage 1 decides DR / no DR (hasDR, stage1Confidence, findings);
-    stage 2 grades the level (predictedLevel 0..4, confidence, probabilities).
-  - DoctorReview is a doctor's confirmation or correction of an Analysis (at most one per doctor
-    per analysis). A Report is the document that is sent to the patient.
-  - There is exactly one Conversation per doctor–patient pair.
+Indexes and cardinality that the schema enforces:
+  - Patient.user is unique. Doctor.user is unique. A doctor or patient user has one profile.
+    Admins have neither. User.doctorStatus is a copy of the doctor's verification state on the
+    user document (null for patients and admins).
+  - Doctor.licenseNumber is unique and sparse. licenseDocuments is an embedded array.
+  - DoctorPatient has a unique index on (doctor, patient). status defaults to active.
+  - DoctorReview has a unique index on (analysis, doctor): one review per doctor per analysis.
+  - Report has a unique index on analysis: one report per analysis. review is optional.
+  - DoctorAvailability has a unique index on (doctor, startAt). appointment is set when the
+    slot is booked.
+  - Conversation has a unique index on (doctor, patient). participants is that same pair.
+  - RefreshToken._id and RefreshTokenRevocation._id are the token / family strings, not
+    ObjectIds. userId is a string, not an ObjectId ref. Both collections TTL on familyExpiresAt.
+  - Analysis.gradCamClass is the finding code the heatmap was built for. The heatmap file is
+    not a field on Analysis. Analysis.resource storage for the image is FundusImage.storageKey.
+  - Notification.resourceId is a bare ObjectId with no ref.
 
 
 2. Enumerations
 ---------------
 
+Member names are the TypeScript identifiers. The stored value is in parentheses when it
+differs from the identifier. Numeric members are stored as numbers.
+
 ```mermaid
 classDiagram
     class SystemRoleEnum {
         <<enumeration>>
-        admin
-        doctor
-        patient
+        ADMIN admin
+        DOCTOR doctor
+        PATIENT patient
     }
     class SignUpRoleEnum {
         <<enumeration>>
-        doctor
-        patient
+        DOCTOR doctor
+        PATIENT patient
     }
     class AuthProviderEnum {
         <<enumeration>>
-        system
-        google
+        SYSTEM system
+        GOOGLE google
+    }
+    class ProviderEnum {
+        <<enumeration>>
+        SYSTEM
+        GOOGLE
+    }
+    class TokenEnum {
+        <<enumeration>>
+        ACCESS access
+        REFRESH refresh
     }
     class LogoutTypeEnum {
         <<enumeration>>
-        single
-        all
+        SINGLE single
+        ALL all
     }
-    class GenderEnum {
+    class LogoutEnum {
         <<enumeration>>
-        male
-        female
-    }
-    class DoctorVerificationStatus {
-        <<enumeration>>
-        pending
-        approved
-        rejected
-    }
-    class AssignmentStatus {
-        <<enumeration>>
-        pending
-        active
-        ended
-    }
-    class EyeSide {
-        <<enumeration>>
-        left
-        right
-        unknown
-    }
-    class ImageSource {
-        <<enumeration>>
-        upload
-    }
-    class AnalysisStatus {
-        <<enumeration>>
-        pending
-        processing
-        completed
-        failed
-    }
-    class DRLevel {
-        <<enumeration>>
-        0_NoDR
-        1_Mild
-        2_Moderate
-        3_Severe
-        4_Proliferative
-    }
-    class ReportStatus {
-        <<enumeration>>
-        draft
-        sent
-    }
-    class AppointmentStatus {
-        <<enumeration>>
-        pending
-        confirmed
-        cancelled
-        completed
-    }
-    class NotificationType {
-        <<enumeration>>
-        appointment
-        analysis
-        report
-        message
-        system
-        note
-        follow_up
+        ONLY
+        ALL
     }
     class OtpPurpose {
         <<enumeration>>
-        email-verification
-        password-reset
+        EMAIL_VERIFICATION email-verification
+        PASSWORD_RESET password-reset
+    }
+    class GenderEnum {
+        <<enumeration>>
+        MALE male
+        FEMALE female
+    }
+    class DoctorVerificationStatus {
+        <<enumeration>>
+        PENDING pending
+        APPROVED approved
+        REJECTED rejected
+    }
+    class AssignmentStatus {
+        <<enumeration>>
+        PENDING pending
+        ACTIVE active
+        ENDED ended
+    }
+    class EyeSide {
+        <<enumeration>>
+        LEFT left
+        RIGHT right
+        UNKNOWN unknown
+    }
+    class ImageSource {
+        <<enumeration>>
+        UPLOAD upload
+    }
+    class AnalysisStatus {
+        <<enumeration>>
+        PENDING pending
+        PROCESSING processing
+        COMPLETED completed
+        FAILED failed
+    }
+    class Stage1Status {
+        <<enumeration>>
+        DETECTED
+        SUSPECTED
+    }
+    class DRLevel {
+        <<enumeration>>
+        NO_DR 0
+        MILD 1
+        MODERATE 2
+        SEVERE 3
+        PROLIFERATIVE 4
+    }
+    class ReportStatus {
+        <<enumeration>>
+        DRAFT draft
+        SENT sent
+    }
+    class AppointmentStatus {
+        <<enumeration>>
+        PENDING pending
+        CONFIRMED confirmed
+        CANCELLED cancelled
+        COMPLETED completed
+    }
+    class AppointmentRequestType {
+        <<enumeration>>
+        CANCEL cancel
+        RESCHEDULE reschedule
+    }
+    class AppointmentRequestStatus {
+        <<enumeration>>
+        PENDING pending
+        APPROVED approved
+        REJECTED rejected
+        WITHDRAWN withdrawn
+    }
+    class RescheduleReason {
+        <<enumeration>>
+        PATIENT_REQUEST patient_request
+        PATIENT_EMERGENCY patient_emergency
+        DOCTOR_UNAVAILABLE doctor_unavailable
+        MEDICAL_FOLLOW_UP medical_follow_up
+        OTHER other
+    }
+    class MessageStatus {
+        <<enumeration>>
+        SENT sent
+        DELIVERED delivered
+        READ read
+    }
+    class NotificationType {
+        <<enumeration>>
+        APPOINTMENT appointment
+        ANALYSIS analysis
+        REPORT report
+        MESSAGE message
+        SYSTEM system
+        NOTE note
+        FOLLOW_UP follow_up
+    }
+    class DevicePlatform {
+        <<enumeration>>
+        ANDROID android
+        IOS ios
+        WEB web
     }
 ```
+
+DRLevel is a numeric enum. DrSeverity is an alias of DRLevel, not a second enum.
+User.language is the string union 'en' | 'ar' | null, not an enum.
 
 
 3. Data-access layer
 --------------------
 
-All repositories live in source/database/repository/main.repository.ts and add nothing to the
-base class. Handlers express their queries through the base methods only (filter / projection /
-options objects).
+Every repository file only declares `class XRepository extends DatabaseRepository<IModel> {}`.
+Queries are filter / projection / options objects passed to the base methods.
+DatabaseModule registers 15 schemas and provides and exports the 15 repositories.
+
+updateOne, findOneAndUpdate, and findByIdAndUpdate add `$inc: { __v: 1 }` and
+`runValidators: true`. updateMany does not.
 
 ```mermaid
 classDiagram
@@ -328,17 +479,17 @@ classDiagram
         +findById(_id, projection, options)
         +findOne(filter, projection, options)
         +find(filter, projection, options)
+        +aggregate(pipeline, options)
         +paginate(filter, projection, options, page, size)
         +updateOne(filter, update, options) UpdateResult
         +updateMany(filter, update, options) UpdateResult
-        +findOneAndUpdate(filter, update, options)
+        +findOneAndUpdate(filter, update, options, populate)
         +findByIdAndUpdate(_id, update, options)
         +deleteOne(filter) DeleteResult
         +deleteMany(filter) DeleteResult
         +findOneAndDelete(filter)
         +findByIdAndDelete(_id)
     }
-    note for DatabaseRepository "Every update* / findOneAnd* / findByIdAndUpdate\nadds $inc __v and runValidators: true"
 
     DatabaseRepository <|-- UserRepository
     DatabaseRepository <|-- PatientRepository
@@ -353,43 +504,102 @@ classDiagram
     DatabaseRepository <|-- ConversationRepository
     DatabaseRepository <|-- MessageRepository
     DatabaseRepository <|-- NotificationRepository
+    DatabaseRepository <|-- RefreshTokenRepository
+    DatabaseRepository <|-- RefreshTokenRevocationRepository
 
     class DatabaseModule {
         <<module>>
-        MongooseModule.forFeature(13 schemas)
-        providers / exports: 13 repositories
+        MongooseModule.forFeature(15 schemas)
+        providers / exports: 15 repositories
     }
     DatabaseModule ..> UserRepository : provides
 ```
 
 
-4. Application layer (implemented today)
-----------------------------------------
+4. Application layer
+--------------------
+
+Each module's controller calls its service. The service dispatches the command and query
+classes named on the diagram. Each of those has one handler of the same stem
+(CreateUserCommand is handled by CreateUserHandler) in the same custom/ folder.
+Handlers are not drawn again.
+
+Shared types the controllers depend on, from source/dependencies:
 
 ```mermaid
 classDiagram
-    direction TB
+    class AppModule
+    class AppController {
+        +health()
+    }
+    class JwtAuth {
+        <<JwtBearerProvider~IUser~>>
+        +validate(claims) IUser
+    }
+    class SessionAuth {
+        <<SessionCookieProvider~IUser~>>
+    }
+    class JwtTokenService {
+        +decode(token)
+        +verify(token)
+    }
+    class OtpService {
+        +issue(purpose, email) string
+        +verify(purpose, email, code) boolean
+    }
+    class MailService {
+        +sendOtp(to, data) void
+    }
+    class OtpMail {
+        <<Mailable>>
+    }
+    class GoogleIdentityService {
+        +verify(idToken) GoogleProfile
+    }
+    class NotificationService
+    class PdfService
+    class SecurityService
+    class RolesGuard
+    class AccessGuard
+    class LoggingInterceptor
+    class TransformInterceptor
+    class TimeoutInterceptor
+    class CacheInterceptor
+    class MaintenanceMiddleware
+    class AllExceptionsFilter
+    class WsExceptionsFilter
 
+    AppModule --> AuthenticationModule
+    AppModule --> UserModule
+    AppModule --> PatientModule
+    AppModule --> DoctorModule
+    AppModule --> AdminModule
+    AppModule --> AnalysisModule
+    AppModule --> AppointmentModule
+    AppModule --> ChatModule
+    AppModule --> NotificationModule
+    AppController --> AppModule
+    JwtAuth --> UserRepository
+    MailService --> OtpMail
+```
+
+Authentication (`authentication.controller.ts`, route prefix `authentication`):
+
+```mermaid
+classDiagram
     class AuthenticationController {
         +signUp(SignUpDto) AuthenticationEntity
         +signIn(SignInDto) TokenPair
-        +refresh(RefreshTokenDto) TokenPair
         +logout(user, LogoutDto) void
         +sendVerifyEmail(EmailDto) void
         +verifyEmail(VerifyEmailDto) void
         +forgotPassword(ForgotPasswordDto) void
         +resetPassword(ResetPasswordDto) void
         +google(GoogleSignInDto) TokenPair
+        +refresh(RefreshTokenDto) TokenPair
+        +introspect(authorization) DecodedToken
     }
-
     class AuthenticationService {
-        -QueryBus queryBus
-        -CommandBus commandBus
-        -PasswordHasher passwordHasher
-        -TokenService tokenService
-        -OtpService otpService
-        -MailService mailService
-        -GoogleIdentityService googleIdentityService
         +signUp(dto) AuthenticationEntity
         +signIn(dto) TokenPair
         +logout(userId, dto) void
@@ -397,114 +607,622 @@ classDiagram
         +verifyEmail(dto) void
         +forgotPassword(dto) void
         +resetPassword(dto) void
-        +googleSignIn(dto) TokenPair
-        -resolveGoogleUser(profile, city) HUserDocument
-        -sendOtp(purpose, email) void
+        +googleSignIn(dto) created_and_tokens
     }
+    class AuthenticationEntity
+    class CreateUserCommand
+    class UpdateUserCommand
+    class CreateDoctorProfileCommand
+    class FindUserByEmailQuery
+    class FindUserByGoogleIdQuery
+    class IsLicenseTakenQuery
+    class AuthenticateRegisteredEvent
+    class AuthenticateEmailVerificationRequestedEvent
+    class AuthenticatePasswordResetRequestedEvent
+    class AuthenticationProcessor
 
+    AuthenticationController --> AuthenticationService
+    AuthenticationController --> JwtTokenService : refresh / introspect
+    AuthenticationService --> CreateUserCommand
+    AuthenticationService --> CreateDoctorProfileCommand
+    AuthenticationService --> FindUserByEmailQuery
+    AuthenticationService --> OtpService
+    AuthenticationService --> GoogleIdentityService
+    CreateUserCommand --> UserRepository
+    CreateDoctorProfileCommand --> DoctorRepository
+```
+
+User (`user.controller.ts` and `photos.controller.ts`):
+
+```mermaid
+classDiagram
     class UserController {
         +getMe(user) UserEntity
         +updateMe(user, UpdateUserDto) UserEntity
         +setAvatar(user, file) UserEntity
+        +registerDevice(user, RegisterDeviceDto) void
+        +unregisterDevice(user, DeviceTokenDto) void
         +removeAvatar(user) UserEntity
     }
-
     class PhotosController {
         +avatar(userId, file) string
     }
-
     class UserService {
-        -QueryBus queryBus
-        -CommandBus commandBus
-        -Disk photos
         +getMe(user) UserEntity
         +updateMe(user, dto) UserEntity
         +setAvatar(user, file) UserEntity
         +removeAvatar(user) UserEntity
+        +registerDevice(user, dto) void
+        +unregisterDevice(user, dto) void
     }
+    class UserEntity
+    class GetUserByIdQuery
+    class UpdateUserProfileCommand
+    class SetUserAvatarCommand
+    class RemoveUserAvatarCommand
+    class UserAvatarChangedEvent
+    class UserAvatarRemovedEvent
 
-    class UserPolicy {
-        <<policy>>
-        +viewOwnProfile(user) boolean
-        +updateOwnProfile(user) boolean
-    }
-
-    class AuthenticationCqrs {
-        <<cqrs>>
-        FindUserByEmailQuery -> FindUserByEmailHandler
-        FindUserByGoogleIdQuery -> FindUserByGoogleIdHandler
-        CreateUserCommand -> CreateUserHandler
-        UpdateUserCommand -> UpdateUserHandler
-    }
-
-    class UserCqrs {
-        <<cqrs>>
-        GetUserByIdQuery -> GetUserByIdHandler
-        UpdateUserProfileCommand -> UpdateUserProfileHandler
-        SetUserAvatarCommand -> SetUserAvatarHandler
-        RemoveUserAvatarCommand -> RemoveUserAvatarHandler
-    }
-
-    class OtpService {
-        -Cache cache
-        +number ttlMs = 600000
-        +issue(purpose, email) string
-        +verify(purpose, email, code) boolean
-        -key(purpose, email) string
-        -hash(purpose, email, code) string
-    }
-
-    class MailService {
-        -Mailer mailer
-        +sendOtp(to, OtpMailData) void
-    }
-
-    class OtpMail {
-        <<Mailable>>
-        +render(OtpMailData) subject_html
-    }
-
-    class GoogleIdentityService {
-        -JwksClient jwks
-        -Map verifiers
-        +verify(idToken) GoogleProfile
-    }
-
-    class JwtAuth {
-        <<JwtBearerProvider>>
-        +validate(claims) HUserDocument
-    }
-
-    class ImageInterceptor {
-        <<mixin interceptor>>
-        -Storage storage
-        +intercept(ctx, next) StreamableFile
-    }
-
-    class HttpCacheInterceptor {
-        <<global interceptor>>
-        #trackBy(ctx) string
-    }
-
-    AuthenticationController --> AuthenticationService
-    AuthenticationService --> AuthenticationCqrs : CommandBus / QueryBus
-    AuthenticationService --> OtpService
-    AuthenticationService --> MailService
-    AuthenticationService --> GoogleIdentityService
-    MailService --> OtpMail
     UserController --> UserService
-    UserController ..> UserPolicy : @Can
-    PhotosController ..> ImageInterceptor : @ServeImage('photos')
-    UserService --> UserCqrs : CommandBus / QueryBus
-    AuthenticationCqrs --> UserRepository
-    UserCqrs --> UserRepository
-    JwtAuth --> UserRepository
+    PhotosController ..> ServeImage : photos disk
+    UserService --> GetUserByIdQuery
+    UserService --> UpdateUserProfileCommand
+    UserService --> SetUserAvatarCommand
+    UserService --> RemoveUserAvatarCommand
 ```
 
-Request pipeline for every HTTP call (global; app.module.ts and main.ts):
-  Guards       : ThrottlerGuard, the @nestjs/authentication guard (JwtAuth), @Can policies
-  Interceptors : LoggingInterceptor -> TransformInterceptor (wraps the result as { message, data };
-                 StreamableFile passes through) -> TimeoutInterceptor -> HttpCacheInterceptor
-                 (caches anonymous GET responses only)
-  Pipes        : ValidationPipe { transform, whitelist, forbidNonWhitelisted } on every DTO
-  Handler      : controller method -> service -> CommandBus / QueryBus -> repository
+Patient (`patient.controller.ts`):
+
+```mermaid
+classDiagram
+    class PatientController {
+        +create(user, CreatePatientDto) PatientEntity
+        +findAll(user, ListPatientsDto) PatientListEntity
+        +findMine(user) PatientEntity
+        +findMyDoctors(user) AssignedDoctorEntity[]
+        +findOne(user, id) PatientEntity
+        +update(user, id, UpdatePatientDto) PatientEntity
+        +remove(user, id) void
+    }
+    class PatientService {
+        +create(actor, dto) PatientEntity
+        +findAll(actor, dto) PatientListEntity
+        +findMine(actor) PatientEntity
+        +findOne(actor, id) PatientEntity
+        +findMyDoctors(actor) AssignedDoctorEntity[]
+        +update(actor, id, dto) PatientEntity
+        +remove(actor, id) void
+    }
+    class PatientEntity
+    class PatientAccountEntity
+    class AssignedDoctorEntity
+    class CreatePatientCommand
+    class UpdatePatientCommand
+    class DeletePatientCommand
+    class EnsurePatientRecordCommand
+    class BackfillPatientRecordsCommand
+    class FindPatientByIdQuery
+    class FindPatientByUserQuery
+    class ListPatientsQuery
+    class ListAssignedDoctorsQuery
+    class IsPatientAssignedQuery
+    class PatientCreatedEvent
+    class PatientProcessor
+
+    PatientController --> PatientService
+    PatientService --> CreatePatientCommand
+    PatientService --> ListPatientsQuery
+    PatientService --> ListAssignedDoctorsQuery
+```
+
+Doctor (`doctor.controller.ts`):
+
+```mermaid
+classDiagram
+    class DoctorController {
+        +getVerification(user) VerificationEntity
+        +submitLicense(user, files, SubmitLicenseDto) VerificationEntity
+        +licenseDocument(user, index) file
+        +getClinic(user) DoctorClinicEntity
+        +updateClinic(user, UpdateClinicDto) DoctorClinicEntity
+        +createPatient(user, CreatePatientDto) PatientEntity
+        +searchPatients(user, SearchPatientsDto) PatientSearchPage
+        +assignPatient(user, id) created_and_patient
+        +unassignPatient(user, id) void
+    }
+    class DoctorService {
+        +getVerification(doctor) VerificationEntity
+        +submitLicense(doctor, dto, files) VerificationEntity
+        +licenseDocumentKey(doctor, index)
+        +getClinic(doctor) DoctorClinicEntity
+        +updateClinic(doctor, dto) DoctorClinicEntity
+        +createPatient(doctor, dto) PatientEntity
+        +searchPatients(doctor, dto) PatientSearchPage
+        +assignPatient(doctor, patientId)
+        +unassignPatient(doctor, patientId) void
+    }
+    class VerificationEntity
+    class DoctorClinicEntity
+    class LicenseDocumentEntity
+    class PatientSearchEntity
+    class GetDoctorProfileQuery
+    class SearchPatientsForAssignmentQuery
+    class FindAdminIdsQuery
+    class SubmitLicenseCommand
+    class UpsertClinicCommand
+    class AssignPatientCommand
+    class UnassignPatientCommand
+    class DoctorLicenseSubmittedEvent
+    class DoctorPatientAssignedEvent
+    class DoctorPatientUnassignedEvent
+    class DoctorProcessor
+
+    DoctorController --> DoctorService
+    DoctorService --> GetDoctorProfileQuery
+    DoctorService --> SubmitLicenseCommand
+    DoctorService --> UpsertClinicCommand
+    DoctorService --> AssignPatientCommand
+    DoctorService --> UnassignPatientCommand
+    DoctorService --> SearchPatientsForAssignmentQuery
+```
+
+Admin (`admin.controller.ts`):
+
+```mermaid
+classDiagram
+    class AdminController {
+        +listDoctors(ListDoctorsDto) AdminDoctorPage
+        +getDoctor(id) AdminDoctorEntity
+        +licenseDocument(id, index) file
+        +approve(admin, id) AdminDoctorEntity
+        +reject(admin, id, RejectDoctorDto) AdminDoctorEntity
+        +setUserStatus(admin, userId, UpdateUserStatusDto)
+    }
+    class AdminService {
+        +listDoctors(dto) AdminDoctorPage
+        +getDoctor(id) AdminDoctorEntity
+        +licenseDocument(id, index)
+        +approve(admin, id) AdminDoctorEntity
+        +reject(admin, id, dto) AdminDoctorEntity
+        +setUserStatus(admin, userId, dto)
+    }
+    class AdminDoctorEntity
+    class ListDoctorsQuery
+    class FindDoctorQuery
+    class DecideDoctorCommand
+    class SetUserActiveCommand
+    class EnsureAdminCommand
+    class AdminDoctorDecidedEvent
+    class AdminProcessor
+
+    AdminController --> AdminService
+    AdminService --> ListDoctorsQuery
+    AdminService --> FindDoctorQuery
+    AdminService --> DecideDoctorCommand
+    AdminService --> SetUserActiveCommand
+```
+
+Analysis and reports (`analysis.controller.ts`, `report.controller.ts`):
+
+```mermaid
+classDiagram
+    class AnalysisController {
+        +health() AiHealth
+        +create(user, file, CreateAnalysisDto) AnalysisEntity
+        +list(user, ListAnalysesDto) Page~AnalysisEntity~
+        +get(user, id) AnalysisEntity
+        +retry(user, id) AnalysisEntity
+        +remove(user, id) void
+        +image(user, id) file
+        +gradCam(user, id) file
+        +getReview(user, id) ReviewEntity
+        +createReview(user, id, CreateReviewDto) ReviewEntity
+        +updateReview(user, id, UpdateReviewDto) ReviewEntity
+    }
+    class AnalysisService {
+        +health() AiHealth
+        +create(doctor, file, dto) AnalysisEntity
+        +list(doctor, dto) Page~AnalysisEntity~
+        +get(doctor, id) AnalysisEntity
+        +retry(doctor, id) AnalysisEntity
+        +remove(doctor, id) void
+        +imageKey(doctor, id) string
+        +gradCamKey(doctor, id) string
+        +getReview(doctor, id) ReviewEntity
+        +createReview(doctor, id, dto) ReviewEntity
+        +updateReview(doctor, id, dto) ReviewEntity
+    }
+    class ReportController {
+        +create(user, CreateReportDto) ReportEntity
+        +list(user, ListReportsDto) Page~ReportEntity~
+        +get(user, id) ReportEntity
+        +update(user, id, UpdateReportDto) ReportEntity
+        +regenerate(user, id) ReportEntity
+        +send(user, id) ReportEntity
+        +remove(user, id) void
+        +download(user, id) file
+    }
+    class ReportService {
+        +create(doctor, dto) ReportEntity
+        +list(user, dto) Page~ReportEntity~
+        +get(user, id) ReportEntity
+        +update(doctor, id, dto) ReportEntity
+        +regenerate(doctor, id) ReportEntity
+        +send(doctor, id) ReportEntity
+        +remove(doctor, id) void
+        +download(user, id)
+    }
+    class AiService
+    class AiError
+    class AnalysisEntity
+    class ReviewEntity
+    class ReportEntity
+    class CreateAnalysisCommand
+    class ClaimAnalysisCommand
+    class CompleteAnalysisCommand
+    class FailAnalysisCommand
+    class RetryAnalysisCommand
+    class RequeueAnalysesCommand
+    class DeleteAnalysisCommand
+    class CreateReviewCommand
+    class UpdateReviewCommand
+    class FindAnalysisQuery
+    class ListAnalysesQuery
+    class FindReviewQuery
+    class CreateReportCommand
+    class UpdateReportCommand
+    class DeleteReportCommand
+    class SendReportCommand
+    class SetReportPdfCommand
+    class MarkReportViewedCommand
+    class FindReportQuery
+    class FindReportByAnalysisQuery
+    class ListReportsQuery
+    class AnalysisRequestedEvent
+    class AnalysisDeletedEvent
+    class ReportSentEvent
+    class ReportDeletedEvent
+    class AnalysisProcessor
+    class AnalysisTaskProcessor
+
+    AnalysisController --> AnalysisService
+    ReportController --> ReportService
+    AnalysisService --> AiService
+    AnalysisService --> CreateAnalysisCommand
+    AnalysisService --> CreateReviewCommand
+    ReportService --> PdfService
+    ReportService --> CreateReportCommand
+    ReportService --> SendReportCommand
+    AnalysisProcessor --> CompleteAnalysisCommand
+    AnalysisProcessor --> FailAnalysisCommand
+```
+
+Appointments (`appointment.controller.ts`, prefix `appointment`):
+
+```mermaid
+classDiagram
+    class AppointmentController {
+        +createAvailability(user, CreateAvailabilityDto) SlotEntity[]
+        +listMySlots(user, AvailabilityRangeDto) SlotEntity[]
+        +deleteSlot(user, id) void
+        +listFreeSlots(user, doctorId, DaySlotsDto) SlotEntity[]
+        +book(user, BookAppointmentDto) AppointmentEntity
+        +list(user, ListAppointmentsDto) AppointmentPage
+        +findOne(user, id) AppointmentEntity
+        +requestCancel(user, id, CancelRequestDto) AppointmentEntity
+        +requestReschedule(user, id, RescheduleRequestDto) AppointmentEntity
+        +withdrawRequest(user, id) AppointmentEntity
+        +decideRequest(user, id, approve, DecideRequestDto) AppointmentEntity
+    }
+    class AppointmentService {
+        +createAvailability(doctor, dto) SlotEntity[]
+        +listMySlots(doctor, dto) SlotEntity[]
+        +deleteSlot(doctor, id) void
+        +listFreeSlots(patient, doctorId, dto) SlotEntity[]
+        +book(patient, dto) AppointmentEntity
+        +list(user, dto) AppointmentPage
+        +findOne(user, id) AppointmentEntity
+        +requestCancel(patient, id, dto) AppointmentEntity
+        +requestReschedule(patient, id, dto) AppointmentEntity
+        +withdrawRequest(patient, id) AppointmentEntity
+        +decideRequest(doctor, id, approve, dto) AppointmentEntity
+    }
+    class AppointmentEntity
+    class SlotEntity
+    class ParticipantEntity
+    class CreateSlotsCommand
+    class DeleteSlotCommand
+    class ClaimSlotCommand
+    class ReleaseSlotCommand
+    class CreateAppointmentCommand
+    class DeleteAppointmentCommand
+    class RequestCancelCommand
+    class RequestRescheduleCommand
+    class WithdrawRequestCommand
+    class DecideRequestCommand
+    class ListDoctorSlotsQuery
+    class FindSlotQuery
+    class ListAppointmentsQuery
+    class FindAppointmentQuery
+    class CountPatientAppointmentsOnDayQuery
+    class AppointmentBookedEvent
+    class AppointmentCancelRequestedEvent
+    class AppointmentRescheduleRequestedEvent
+    class AppointmentRequestWithdrawnEvent
+    class AppointmentRequestDecidedEvent
+    class AppointmentListener
+    class AppointmentProcessor
+
+    AppointmentController --> AppointmentService
+    AppointmentService --> CreateSlotsCommand
+    AppointmentService --> ClaimSlotCommand
+    AppointmentService --> CreateAppointmentCommand
+    AppointmentService --> RequestCancelCommand
+    AppointmentService --> RequestRescheduleCommand
+    AppointmentService --> DecideRequestCommand
+    AppointmentListener --> NotificationService
+```
+
+Chat (`chat.controller.ts` and `chat.gateway.ts`):
+
+```mermaid
+classDiagram
+    class ChatController {
+        +listConversations(user) ConversationEntity[]
+        +startConversation(user, StartConversationDto)
+        +listMessages(user, id, ListMessagesDto) MessagePage
+        +attachment(user, messageId, index) file
+    }
+    class ChatGateway {
+        +handleConnection(client) void
+        +joinConversation(client, user, ConversationRoomDto)
+        +leaveConversation(client, ConversationRoomDto)
+        +sendMessage(user, SendMessageDto) MessageEntity
+        +typing(client, user, TypingDto) void
+        +read(user, ReadDto)
+    }
+    class ChatService {
+        +startConversation(user, participantId)
+        +listConversations(user) ConversationEntity[]
+        +listMessages(user, id, dto) MessagePage
+        +getAttachment(user, messageId, index)
+        +accessConversation(user, id) ConversationView
+        +sendMessage(user, dto) SentMessage
+        +markRead(user, dto)
+    }
+    class ConversationEntity
+    class MessageEntity
+    class AttachmentEntity
+    class ChatParticipantEntity
+    class OpenConversationCommand
+    class CreateMessageCommand
+    class MarkReadCommand
+    class ListConversationsQuery
+    class ListMessagesQuery
+    class FindConversationQuery
+    class FindMessageQuery
+    class CountUnreadQuery
+    class ChatMessageSentEvent
+    class ChatListener
+    class ChatProcessor
+
+    ChatController --> ChatService
+    ChatGateway --> ChatService
+    ChatService --> OpenConversationCommand
+    ChatService --> CreateMessageCommand
+    ChatService --> ListMessagesQuery
+    ChatService --> MarkReadCommand
+```
+
+Notifications (`notification.controller.ts`). The inbox service is the class
+NotificationInboxService. Creating and delivering notifications is NotificationService
+in source/dependencies/service.
+
+```mermaid
+classDiagram
+    class NotificationController {
+        +list(user, ListNotificationsDto) NotificationPage
+        +unreadCount(user)
+        +markAllRead(user)
+        +markRead(user, id) NotificationEntity
+        +remove(user, id) void
+    }
+    class NotificationInboxService {
+        +list(user, dto) NotificationPage
+        +unreadCount(user)
+        +markRead(user, id) NotificationEntity
+        +markAllRead(user)
+        +remove(user, id) void
+    }
+    class NotificationEntity
+    class ListNotificationsQuery
+    class CountUnreadNotificationsQuery
+    class MarkNotificationReadCommand
+    class MarkAllNotificationsReadCommand
+    class DeleteNotificationCommand
+
+    NotificationController --> NotificationInboxService
+    NotificationInboxService --> ListNotificationsQuery
+    NotificationInboxService --> MarkNotificationReadCommand
+    NotificationInboxService --> MarkAllNotificationsReadCommand
+    NotificationInboxService --> DeleteNotificationCommand
+    NotificationInboxService --> CountUnreadNotificationsQuery
+```
+
+Request pipeline (global, app.module.ts and main.ts):
+  Guards       : ThrottlerGuard, JwtAuth, RolesGuard, AccessGuard
+  Interceptors : LoggingInterceptor, TransformInterceptor, TimeoutInterceptor, CacheInterceptor
+  Pipes        : ValidationPipe { transform, whitelist, forbidNonWhitelisted }
+  Handler      : controller or gateway -> service -> CommandBus / QueryBus -> repository
+  Workers      : AuthenticationProcessor, PatientProcessor, DoctorProcessor, AdminProcessor,
+                 AnalysisProcessor, AnalysisTaskProcessor, AppointmentProcessor, ChatProcessor
+
+
+5. Controller -> Model dependencies
+-----------------------------------
+
+Which Mongoose model each controller (and the chat gateway) reaches, traced through
+controller -> service -> CommandBus / QueryBus -> handler -> repository -> model.
+Commands dispatched from another module count (DoctorService sends CreatePatientCommand,
+Analysis / Appointment / Chat send IsPatientAssignedQuery, and so on).
+
+  -->  writes  (some command handler on the path creates, updates or deletes the model;
+                the same controller usually reads it too)
+  ..>  reads   (only query handlers, or a populate() on another model, reach it)
+
+Models reached only through populate() are drawn as reads. Writes made by the shared
+NotificationService (dependencies/service, called from services and queue processors)
+are drawn separately at the bottom, not on each controller.
+
+```mermaid
+classDiagram
+    direction LR
+
+    class AuthenticationController {
+        <<controller /authentication>>
+    }
+    class UserController {
+        <<controller /user>>
+    }
+    class PhotosController {
+        <<controller /photos>>
+    }
+    class PatientController {
+        <<controller /patient>>
+    }
+    class DoctorController {
+        <<controller /doctor>>
+    }
+    class AdminController {
+        <<controller /admin>>
+    }
+    class AnalysisController {
+        <<controller /analysis>>
+    }
+    class ReportController {
+        <<controller /report>>
+    }
+    class AppointmentController {
+        <<controller /appointment>>
+    }
+    class ChatController {
+        <<controller /chat>>
+    }
+    class ChatGateway {
+        <<gateway ws /chat>>
+    }
+    class NotificationController {
+        <<controller /notification>>
+    }
+    class NotificationService {
+        <<shared service>>
+    }
+
+    class User
+    <<model>> User
+    class Patient
+    <<model>> Patient
+    class Doctor
+    <<model>> Doctor
+    class DoctorPatient
+    <<model>> DoctorPatient
+    class FundusImage
+    <<model>> FundusImage
+    class Analysis
+    <<model>> Analysis
+    class DoctorReview
+    <<model>> DoctorReview
+    class Report
+    <<model>> Report
+    class DoctorAvailability
+    <<model>> DoctorAvailability
+    class Appointment
+    <<model>> Appointment
+    class Conversation
+    <<model>> Conversation
+    class Message
+    <<model>> Message
+    class Notification
+    <<model>> Notification
+    class RefreshToken
+    <<model>> RefreshToken
+    class RefreshTokenRevocation
+    <<model>> RefreshTokenRevocation
+
+    AuthenticationController --> User : CreateUser, UpdateUser
+    AuthenticationController --> Doctor : CreateDoctorProfile
+    AuthenticationController --> Patient : EnsurePatientRecord
+
+    UserController --> User : UpdateUserProfile, Set/RemoveUserAvatar
+
+    PatientController --> Patient : Create/Update/Delete/EnsurePatient
+    PatientController --> User : CreatePatient, UpdatePatient
+    PatientController --> DoctorPatient : CreatePatient, DeletePatient
+    PatientController ..> Doctor : ListAssignedDoctors
+
+    DoctorController --> Doctor : SubmitLicense, UpsertClinic
+    DoctorController --> User : SubmitLicense, CreatePatient
+    DoctorController --> DoctorPatient : Assign/UnassignPatient
+    DoctorController --> Patient : CreatePatient
+
+    AdminController --> Doctor : DecideDoctor
+    AdminController --> User : DecideDoctor, SetUserActive
+
+    AnalysisController --> Analysis : Create/Retry/DeleteAnalysis
+    AnalysisController --> FundusImage : CreateAnalysis, DeleteAnalysis
+    AnalysisController --> DoctorReview : Create/UpdateReview
+    AnalysisController ..> Report : FindReportByAnalysis
+    AnalysisController ..> Patient : FindPatientById
+    AnalysisController ..> DoctorPatient : IsPatientAssigned
+
+    ReportController --> Report : Create/Update/Send/Delete/SetReportPdf/MarkViewed
+    ReportController ..> DoctorReview : FindReview
+    ReportController ..> Patient : FindPatientById/ByUser
+    ReportController ..> Doctor : GetDoctorProfile
+
+    AppointmentController --> Appointment : CreateAppointment, RequestCancel/Reschedule, Withdraw, Decide
+    AppointmentController --> DoctorAvailability : Create/Delete/Claim/ReleaseSlot
+    AppointmentController ..> DoctorPatient : IsPatientAssigned
+    AppointmentController ..> User : populate doctor/patient
+
+    ChatController --> Conversation : OpenConversation
+    ChatController ..> Message : ListMessages, FindMessage
+    ChatController ..> DoctorPatient : IsPatientAssigned
+    ChatController ..> User : populate doctor/patient
+    ChatGateway --> Message : CreateMessage, MarkRead
+    ChatGateway --> Conversation : CreateMessage (lastMessage)
+
+    NotificationController --> Notification : MarkRead/MarkAllRead/Delete
+
+    NotificationService --> Notification : create, pushedAt
+    NotificationService ..> User : language, isActive
+```
+
+Not reached by any controller:
+  - PhotosController serves avatar files from disk. It touches no model.
+  - RefreshToken and RefreshTokenRevocation are registered in DatabaseModule, but no
+    application handler or service uses their repositories. AuthenticationController's
+    refresh / introspect go through TokenService and JwtTokenService.
+  - Background paths that write without a controller: AnalysisTaskProcessor
+    (Claim/Complete/FailAnalysis -> Analysis), AnalysisListener (RequeueAnalyses -> Analysis),
+    DoctorProcessor (FindAdminIds -> User), and every *Processor that calls NotificationService.
+  - JwtAuth / SessionAuth read User on every authenticated request.
+
+Controller x model matrix (W = writes, R = reads only, . = none):
+
+                         User Pat  Doc  DocPat Fundus Anal Review Report Avail Appt Conv Msg  Notif
+  Authentication          W    W    W    .     .      .    .      .      .     .    .    .    .
+  User                    W    .    .    .     .      .    .      .      .     .    .    .    .
+  Photos                  .    .    .    .     .      .    .      .      .     .    .    .    .
+  Patient                 W    W    R    W     .      .    .      .      .     .    .    .    .
+  Doctor                  W    W    W    W     .      .    .      .      .     .    .    .    .
+  Admin                   W    .    W    .     .      .    .      .      .     .    .    .    .
+  Analysis                R    R    .    R     W      W    W      R      .     .    .    .    .
+  Report                  R    R    R    .     .      .    R      W      .     .    .    .    .
+  Appointment             R    .    .    R     .      .    .      .      W     W    .    .    .
+  Chat (controller)       R    .    .    R     .      .    .      .      .     .    W    R    .
+  Chat (gateway)          R    .    .    R     .      .    .      .      .     .    W    W    .
+  Notification            .    .    .    .     .      .    .      .      .     .    .    .    W
+
+R entries for User on Analysis and Report come from populate() of doctor / patient on the
+returned document (ANALYSIS_POPULATE, REPORT_POPULATE).

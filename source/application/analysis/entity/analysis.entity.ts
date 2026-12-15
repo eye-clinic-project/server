@@ -1,6 +1,6 @@
 import type { Types } from 'mongoose';
 
-import { type AnalysisStatus, type DRLevel, type EyeSide, type Stage1Status, DR_LEVEL_LABELS } from '../../../dependencies/enum/database.enum.js';
+import { AnalysisMode, type AnalysisStatus, type DRLevel, type EyeSide, type Stage1Status, DR_LEVEL_LABELS } from '../../../dependencies/enum/database.enum.js';
 import type { IAnalysisFinding, IAnalysisHistoryEntry } from '../../../dependencies/interface/database.interface.js';
 import { toUserRefEntity, type UserRefEntity } from './user-ref.entity.js';
 import type { AnalysisView } from '../type/analysis.type.js';
@@ -44,6 +44,7 @@ export class AnalysisEntity {
     public readonly patient: UserRefEntity,
     public readonly image: AnalysisImageEntity,
     public readonly status: AnalysisStatus,
+    public readonly mode: AnalysisMode,
     public readonly stage1: AnalysisStage1Entity,
     public readonly stage2: AnalysisStage2Entity,
     public readonly hasGradCam: boolean,
@@ -81,6 +82,7 @@ export const toAnalysisEntity = (analysis: AnalysisView): AnalysisEntity => {
     toUserRefEntity(analysis.patient),
     toAnalysisImageEntity(analysis.image),
     analysis.status,
+    analysis.mode ?? AnalysisMode.FULL,
     {
       hasDR: analysis.hasDR ?? null,
       confidence: analysis.stage1Confidence ?? null,

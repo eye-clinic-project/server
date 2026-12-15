@@ -2358,6 +2358,12 @@
                   "type": "text"
                 },
                 {
+                  "key": "mode",
+                  "value": "full",
+                  "type": "text",
+                  "disabled": true
+                },
+                {
                   "key": "notes",
                   "value": "Routine screening",
                   "type": "text",

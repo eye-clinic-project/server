@@ -2,19 +2,20 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHash } from 'node:crypto';
 
-import { DR_LEVEL_VALUES, type DRLevel, Stage1Status } from '../../dependencies/enum/database.enum.js';
+import { AnalysisMode, DR_LEVEL_VALUES, type DRLevel, Stage1Status } from '../../dependencies/enum/database.enum.js';
 import type { IAnalysisFinding } from '../../dependencies/interface/database.interface.js';
 
 export const sha256 = (data: Buffer): string => createHash('sha256').update(data).digest('hex');
 
 export type AiMode = 'remote' | 'mock' | 'disabled';
 
+/** Stage-1 fields are null when the doctor asked for Stage 2 only. */
 export interface AiPrediction {
-  hasDR: boolean;
-  stage1Confidence: number;
-  drProbability: number;
+  hasDR: boolean | null;
+  stage1Confidence: number | null;
+  drProbability: number | null;
   drThreshold: number | null;
-  stage1Status: Stage1Status;
+  stage1Status: Stage1Status | null;
   shownFindings: string[];
   topFinding: string | null;
   findings: IAnalysisFinding[];
@@ -54,6 +55,7 @@ interface RemoteFinding {
 }
 
 interface RemotePrediction {
+  mode?: AnalysisMode;
   model_version: string;
   stage1: {
     has_dr: boolean;
@@ -66,8 +68,8 @@ interface RemotePrediction {
     top?: string;
     findings: RemoteFinding[];
     trigger_stage2?: boolean;
-  };
-  stage2: { level?: number; grade?: number; confidence?: number; probabilities?: number[] } | null;
+  } | null;
+  stage2: { level?: number; grade?: number; confidence?: number; probabilities?: number[]; grad_cam_png_base64?: string | null } | null;
   grad_cam_class?: string | null;
   grad_cam_png_base64?: string | null;
   processing_ms?: number;
@@ -104,19 +106,19 @@ export class AiService {
     this.timeoutMs = configService.get<number>('app.ai.timeout') ?? 60_000;
   }
 
-  async predict(image: Buffer, contentType: string, sha256: string): Promise<AiPrediction> {
-    if (this.mode === 'mock') return this.mockPrediction(sha256);
+  async predict(image: Buffer, contentType: string, sha256: string, mode: AnalysisMode = AnalysisMode.FULL): Promise<AiPrediction> {
+    if (this.mode === 'mock') return this.mockPrediction(sha256, mode);
     if (this.mode !== 'remote') throw new AiError('AI detection service is not available yet. Please retry later.', true);
     if (!this.url) throw new AiError('AI_SERVICE_URL is not configured', true);
 
     const form = new FormData();
     form.append('file', new Blob([new Uint8Array(image)], { type: contentType }), `fundus.${FUNDUS_EXTENSIONS[contentType] ?? 'jpg'}`);
 
-    const response = await this.request('/predict?grad_cam=true', { method: 'POST', body: form });
+    const response = await this.request(`/predict?grad_cam=true&mode=${mode}`, { method: 'POST', body: form });
     if (!response.ok) throw await this.toError(response);
 
     const body = (await response.json()) as RemotePrediction;
-    return this.mapPrediction(body);
+    return this.mapPrediction(body, mode);
   }
 
   async health(): Promise<AiHealth> {
@@ -166,12 +168,35 @@ export class AiService {
     return new AiError('AI service failed to analyse the image', true);
   }
 
-  private mapPrediction(body: RemotePrediction): AiPrediction {
-    const stage1 = body.stage1;
-    if (!stage1 || typeof stage1.has_dr !== 'boolean') throw new AiError('AI service failed to analyse the image', true);
-
+  private mapPrediction(body: RemotePrediction, mode: AnalysisMode = AnalysisMode.FULL): AiPrediction {
     const level = body.stage2 ? (body.stage2.level ?? body.stage2.grade) : null;
     if (level !== null && level !== undefined && !DR_LEVEL_VALUES.includes(level as DRLevel)) throw new AiError('AI service returned an invalid grade', true);
+
+    if (mode === AnalysisMode.STAGE2) {
+      if (level === null || level === undefined) throw new AiError('AI service failed to analyse the image', true);
+      const camBase64 = body.stage2?.grad_cam_png_base64;
+      return {
+        hasDR: null,
+        stage1Confidence: null,
+        drProbability: null,
+        drThreshold: null,
+        stage1Status: null,
+        shownFindings: [],
+        topFinding: null,
+        findings: [],
+        predictedLevel: level as DRLevel,
+        confidence: body.stage2?.confidence ?? null,
+        probabilities: body.stage2?.probabilities ?? [],
+        gradCamPng: camBase64 ? Buffer.from(camBase64, 'base64') : null,
+        gradCamClass: null,
+        modelVersion: body.model_version,
+        processingMs: body.processing_ms ?? 0,
+        isMock: false,
+      };
+    }
+
+    const stage1 = body.stage1;
+    if (!stage1 || typeof stage1.has_dr !== 'boolean') throw new AiError('AI service failed to analyse the image', true);
 
     const findings = (stage1.findings ?? []).map(({ code, name, probability, threshold, detected }) => ({ code, name, probability, threshold, detected }));
     const detected = findings.filter((finding) => finding.detected).map((finding) => finding.code);
@@ -202,8 +227,32 @@ export class AiService {
     };
   }
 
-  private mockPrediction(sha256: string): AiPrediction {
+  private mockPrediction(sha256: string, mode: AnalysisMode = AnalysisMode.FULL): AiPrediction {
     const seed = (offset: number) => parseInt(sha256.slice(offset, offset + 4), 16) / 0xffff;
+    if (mode === AnalysisMode.STAGE2) {
+      const raw = DR_LEVEL_VALUES.map((_, index) => seed(40 + index * 4) + 0.01);
+      const total = raw.reduce((sum, value) => sum + value, 0);
+      const probabilities = raw.map((value) => round(value / total));
+      const predictedLevel = probabilities.indexOf(Math.max(...probabilities)) as DRLevel;
+      return {
+        hasDR: null,
+        stage1Confidence: null,
+        drProbability: null,
+        drThreshold: null,
+        stage1Status: null,
+        shownFindings: [],
+        topFinding: null,
+        findings: [],
+        predictedLevel,
+        confidence: probabilities[predictedLevel],
+        probabilities,
+        gradCamPng: null,
+        gradCamClass: null,
+        modelVersion: 'mock',
+        processingMs: 0,
+        isMock: true,
+      };
+    }
     const drProbability = round(seed(0));
     const findings = MOCK_CLASSES.map(([code, name], index) => {
       const probability = code === 'D' ? drProbability : code === 'N' ? round(1 - drProbability) : round(seed(4 + index * 4) * 0.3);

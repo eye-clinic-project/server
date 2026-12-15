@@ -4,7 +4,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectDisk, StorageDisk, type StoredUpload } from '@nestjs/storage';
 import { Types } from 'mongoose';
 
-import { AnalysisStatus, ReportStatus } from '../../dependencies/enum/database.enum.js';
+import { AnalysisMode, AnalysisStatus, ReportStatus } from '../../dependencies/enum/database.enum.js';
 import type { IUser } from '../../dependencies/interface/database.interface.js';
 import { AiService, sha256, type AiHealth } from './ai.service.js';
 import { FindPatientByIdQuery } from '../patient/custom/query/find-patient-by-id.query.js';
@@ -46,7 +46,7 @@ export class AnalysisService {
     return this.aiService.health();
   }
 
-  async create(doctor: IUser, file: StoredUpload, { patientId, eye, notes, capturedAt }: CreateAnalysisDto): Promise<AnalysisEntity> {
+  async create(doctor: IUser, file: StoredUpload, { patientId, eye, notes, capturedAt, mode = AnalysisMode.FULL }: CreateAnalysisDto): Promise<AnalysisEntity> {
     const doctorId = idOf(doctor);
     try {
       const patient = await this.queryBus.execute(new FindPatientByIdQuery(new Types.ObjectId(patientId)));
@@ -56,16 +56,21 @@ export class AnalysisService {
 
       const data = await this.disk.getBuffer(file.key);
       const analysisId = await this.commandBus.execute(
-        new CreateAnalysisCommand(doctorId, patient.user._id, {
-          storageKey: file.key,
-          mimeType: file.contentType,
-          size: file.size,
-          sha256: sha256(data),
-          originalName: file.originalname?.slice(0, 200),
-          eye,
-          notes,
-          capturedAt,
-        }),
+        new CreateAnalysisCommand(
+          doctorId,
+          patient.user._id,
+          {
+            storageKey: file.key,
+            mimeType: file.contentType,
+            size: file.size,
+            sha256: sha256(data),
+            originalName: file.originalname?.slice(0, 200),
+            eye,
+            notes,
+            capturedAt,
+          },
+          mode,
+        ),
       );
       this.eventEmitter.emit(ANALYSIS_REQUESTED_EVENT, new AnalysisRequestedEvent(analysisId.toString(), doctorId.toString()));
       return toAnalysisEntity(await this.findOwned(doctor, analysisId));

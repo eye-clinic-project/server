@@ -1,5 +1,6 @@
 import type { Types } from 'mongoose';
 import type {
+  AnalysisMode,
   AnalysisStatus,
   AppointmentRequestStatus,
   AppointmentRequestType,
@@ -176,6 +177,7 @@ export interface IAnalysis extends Timestamps {
   patient: Types.ObjectId;
   image: Types.ObjectId;
   status: AnalysisStatus;
+  mode?: AnalysisMode;
   hasDR?: boolean | null;
   stage1Confidence?: number | null;
   drProbability?: number | null;

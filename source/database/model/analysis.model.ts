@@ -3,7 +3,7 @@ import { HydratedDocument, Types } from 'mongoose';
 import { User } from './user.model.js';
 import { FundusImage } from './fundus-image.model.js';
 import { IAnalysis } from '../../dependencies/interface/database.interface.js';
-import { AnalysisStatus, DR_LEVEL_VALUES, Stage1Status } from '../../dependencies/enum/database.enum.js';
+import { AnalysisMode, AnalysisStatus, DR_LEVEL_VALUES, Stage1Status } from '../../dependencies/enum/database.enum.js';
 
 export type HAnalysisDocument = HydratedDocument<IAnalysis>;
 
@@ -61,6 +61,10 @@ export class Analysis {
   })
   status: AnalysisStatus;
 
+  /** Which stages the doctor asked the AI to run. */
+  @Prop({ type: String, enum: Object.values(AnalysisMode), default: AnalysisMode.FULL })
+  mode: AnalysisMode;
+
   @Prop({ type: Boolean, default: null })
   hasDR?: boolean | null;
 
@@ -101,6 +105,10 @@ export class Analysis {
 
   @Prop({ type: [AnalysisFindingSchema], default: [] })
   findings?: AnalysisFinding[];
+
+  /** Storage key of the Grad-CAM PNG (private disk), or null when the AI returned none. */
+  @Prop({ type: String, default: null })
+  gradCamKey?: string | null;
 
   @Prop({ type: String, default: null })
   modelVersion?: string | null;

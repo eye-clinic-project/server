@@ -213,6 +213,7 @@ const schemas = {
     patient: nullable(ref('UserRef')),
     image: nullable(obj({ _id: oid(), eye: oneOf(['left', 'right', 'unknown']), originalName: nullable(str()), notes: nullable(str()), capturedAt: nullable(date()), mimeType: oneOf(['image/jpeg', 'image/png']), size: int() })),
     status: oneOf(ANALYSIS_STATUS),
+    mode: oneOf(['full', 'stage1', 'stage2'], { description: 'Stages the doctor asked for. With stage2, stage1 fields are null and the Grad-CAM is the Stage-2 one' }),
     stage1: obj(
       {
         hasDR: nullable(bool()),
@@ -343,6 +344,7 @@ const schemas = {
       image: str({ format: 'binary', description: 'Fundus photo, JPEG or PNG, at most 10 MB (type is detected from the bytes)' }),
       patientId: oid('Patient profile id; the patient must be assigned to you'),
       eye: oneOf(['left', 'right', 'unknown']),
+      mode: oneOf(['full', 'stage1', 'stage2'], { description: 'full (default): Stage 1, then Stage 2 when DR is found. stage1: screening only. stage2: DR grade only' }),
       notes: text(1000),
       capturedAt: date({ description: 'Not in the future' }),
     },
@@ -462,7 +464,7 @@ const endpoints = [
   { tag: 'Chat', method: 'get', path: '/chat/attachments/{messageId}/{index}', name: 'Download attachment', roles: ['doctor', 'patient'], params: { messageId: ['messageId', 'Message id'], index: ['attachmentIndex', 'Attachment index (0-based)'] }, ok: { file: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'] } },
 
   { tag: 'Analysis', method: 'get', path: '/analysis/health', name: 'AI service status', roles: ['doctor'], ok: { data: ref('AiHealth') } },
-  { tag: 'Analysis', method: 'post', path: '/analysis', name: 'Upload fundus image for analysis', roles: ['doctor'], limit: 'aiInference', multipart: { schema: 'CreateAnalysisForm', fields: [{ key: 'image', type: 'file' }, { key: 'patientId', value: '{{patientId}}' }, { key: 'eye', value: 'left' }, { key: 'notes', value: 'Routine screening', disabled: true }, { key: 'capturedAt', value: '2026-11-17T09:00:00.000Z', disabled: true }] }, ok: { status: 202, data: ref('Analysis') }, errors: [413, 415], save: set({ analysisId: 'data._id' }), description: 'Stores the image and queues it for the AI model; the response is `pending`. Poll GET /analysis/{id} (or wait for the `analysis` notification) until it is `completed` or `failed`.' },
+  { tag: 'Analysis', method: 'post', path: '/analysis', name: 'Upload fundus image for analysis', roles: ['doctor'], limit: 'aiInference', multipart: { schema: 'CreateAnalysisForm', fields: [{ key: 'image', type: 'file' }, { key: 'patientId', value: '{{patientId}}' }, { key: 'eye', value: 'left' }, { key: 'mode', value: 'full', disabled: true }, { key: 'notes', value: 'Routine screening', disabled: true }, { key: 'capturedAt', value: '2026-11-17T09:00:00.000Z', disabled: true }] }, ok: { status: 202, data: ref('Analysis') }, errors: [413, 415], save: set({ analysisId: 'data._id' }), description: 'Stores the image and queues it for the AI model; the response is `pending`. Poll GET /analysis/{id} (or wait for the `analysis` notification) until it is `completed` or `failed`.' },
   { tag: 'Analysis', method: 'get', path: '/analysis', name: 'List analyses', roles: ['doctor'], query: [...PAGE, q('patientId', oid(), 'Patient profile id', undefined), q('status', oneOf(ANALYSIS_STATUS), 'Filter by status', undefined), q('hasDR', bool(), 'Filter by stage-1 result', undefined), q('reviewed', bool(), 'Only reviewed / not reviewed', undefined)], ok: { data: pageOf(ref('Analysis')) }, save: set({ analysisId: 'data.docs[0] && data.docs[0]._id' }), description: 'Your own analyses, newest first.' },
   { tag: 'Analysis', method: 'get', path: '/analysis/{id}', name: 'Get analysis', roles: ['doctor'], params: { id: ['analysisId', 'Analysis id'] }, ok: { data: ref('Analysis') } },
   { tag: 'Analysis', method: 'post', path: '/analysis/{id}/retry', name: 'Retry failed analysis', roles: ['doctor'], limit: 'aiInference', params: { id: ['analysisId', 'Analysis id'] }, ok: { status: 202, data: ref('Analysis') }, errors: [409] },

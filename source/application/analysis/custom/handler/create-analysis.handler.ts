@@ -15,7 +15,7 @@ export class CreateAnalysisHandler implements ICommandHandler<CreateAnalysisComm
     private readonly fundusImageRepository: FundusImageRepository,
   ) {}
 
-  async execute({ doctorId, patientUserId, image }: CreateAnalysisCommand): Promise<Types.ObjectId> {
+  async execute({ doctorId, patientUserId, image, mode }: CreateAnalysisCommand): Promise<Types.ObjectId> {
     const fundus = await this.fundusImageRepository.create({ data: { ...defined(image), patient: patientUserId, uploadedBy: doctorId } });
     try {
       const analysis = await this.analysisRepository.create({
@@ -24,6 +24,7 @@ export class CreateAnalysisHandler implements ICommandHandler<CreateAnalysisComm
           patient: patientUserId,
           image: fundus._id,
           status: AnalysisStatus.PENDING,
+          mode,
           attempts: 0,
           history: [{ status: AnalysisStatus.PENDING, message: 'Analysis created', at: new Date(), by: doctorId }],
         },

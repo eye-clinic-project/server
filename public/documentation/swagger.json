@@ -7309,6 +7309,15 @@
               "failed"
             ]
           },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "full",
+              "stage1",
+              "stage2"
+            ],
+            "description": "Stages the doctor asked for. With stage2, stage1 fields are null and the Grad-CAM is the Stage-2 one"
+          },
           "stage1": {
             "type": "object",
             "properties": {
@@ -8245,6 +8254,15 @@
               "right",
               "unknown"
             ]
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "full",
+              "stage1",
+              "stage2"
+            ],
+            "description": "full (default): Stage 1, then Stage 2 when DR is found. stage1: screening only. stage2: DR grade only"
           },
           "notes": {
             "type": "string",

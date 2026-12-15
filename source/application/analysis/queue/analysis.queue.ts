@@ -5,7 +5,7 @@ import { InjectDisk, StorageDisk, StorageFileNotFoundError } from '@nestjs/stora
 import type { Job, Queue } from 'bullmq';
 import { Types } from 'mongoose';
 
-import { NotificationType } from '../../../dependencies/enum/database.enum.js';
+import { AnalysisMode, NotificationType } from '../../../dependencies/enum/database.enum.js';
 import { Localize } from '../../../dependencies/language/localize.js';
 import { NotificationService } from '../../../dependencies/service/notification.service.js';
 import { AiError, AiService, sha256 } from '../ai.service.js';
@@ -82,7 +82,7 @@ export class AnalysisProcessor extends WorkerHost {
 
     try {
       const image = await this.loadImage(analysis);
-      const prediction = await this.aiService.predict(image, analysis.image!.mimeType, analysis.image!.sha256);
+      const prediction = await this.aiService.predict(image, analysis.image!.mimeType, analysis.image!.sha256, analysis.mode ?? AnalysisMode.FULL);
       const gradCamKey = prediction.gradCamPng ? `analyses/${analysisId.toString()}/grad-cam.png` : null;
       if (gradCamKey && prediction.gradCamPng) await this.disk.put(gradCamKey, prediction.gradCamPng, { contentType: 'image/png' });
 

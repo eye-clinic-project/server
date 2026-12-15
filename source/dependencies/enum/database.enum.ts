@@ -43,6 +43,13 @@ export enum AnalysisStatus {
   FAILED = 'failed',
 }
 
+/** Which models the doctor asked for: both stages (Stage 2 runs when Stage 1 finds DR), Stage 1 only, or Stage 2 only. */
+export enum AnalysisMode {
+  FULL = 'full',
+  STAGE1 = 'stage1',
+  STAGE2 = 'stage2',
+}
+
 /** Stage 1 outcome: DETECTED when a class passes its threshold, SUSPECTED otherwise (top classes are shown instead). */
 export enum Stage1Status {
   DETECTED = 'DETECTED',
