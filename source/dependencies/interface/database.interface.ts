@@ -276,3 +276,20 @@ export interface IReport extends Timestamps {
   pdfKey?: string | null;
   pdfSize?: number | null;
 }
+
+export interface IRefreshToken {
+  _id: string;
+  familyId: string;
+  userId: string;
+  createdAt: Date;
+  expiresAt: Date;
+  familyExpiresAt: Date;
+  usedAt?: Date | null;
+  claims?: Record<string, unknown> | null;
+}
+
+export interface IRefreshTokenRevocation {
+  _id: string;
+  revokedAt: Date;
+  familyExpiresAt: Date;
+}

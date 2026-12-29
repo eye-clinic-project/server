@@ -15,6 +15,7 @@ import { FindUserByGoogleIdHandler } from './custom/handler/find-user-by-google-
 import { IsLicenseTakenHandler } from './custom/handler/is-license-taken.handler.js';
 import { UpdateUserHandler } from './custom/handler/update-user.handler.js';
 import { GoogleIdentityService } from '../../dependencies/service/google.service.js';
+import { RefreshTokenService } from '../../dependencies/service/refresh-token.service.js';
 import { JwtTokenService } from '../../dependencies/service/token.service.js';
 import { AuthenticationMiddleware } from './middleware/authentication.middleware.js';
 
@@ -26,6 +27,7 @@ import { AuthenticationMiddleware } from './middleware/authentication.middleware
     AuthenticationService,
     GoogleIdentityService,
     JwtTokenService,
+    RefreshTokenService,
     AuthenticateListener,
     AuthenticationProcessor,
     FindUserByEmailHandler,

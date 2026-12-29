@@ -12,6 +12,7 @@ import { FundusImage, FundusImageSchema } from '../../database/model/fundus-imag
 import { Message, MessageSchema } from '../../database/model/message.model.js';
 import { Notification, NotificationSchema } from '../../database/model/notification.model.js';
 import { Patient, PatientSchema } from '../../database/model/patient.model.js';
+import { RefreshToken, RefreshTokenRevocation, RefreshTokenRevocationSchema, RefreshTokenSchema } from '../../database/model/refresh-token.model.js';
 import { Report, ReportSchema } from '../../database/model/report.model.js';
 import { User, UserSchema } from '../../database/model/user.model.js';
 import { AnalysisRepository } from '../../database/repository/analysis.repository.js';
@@ -25,6 +26,8 @@ import { FundusImageRepository } from '../../database/repository/fundus-image.re
 import { MessageRepository } from '../../database/repository/message.repository.js';
 import { NotificationRepository } from '../../database/repository/notification.repository.js';
 import { PatientRepository } from '../../database/repository/patient.repository.js';
+import { RefreshTokenRepository } from '../../database/repository/refresh-token.repository.js';
+import { RefreshTokenRevocationRepository } from '../../database/repository/refresh-token-revocation.repository.js';
 import { ReportRepository } from '../../database/repository/report.repository.js';
 import { UserRepository } from '../../database/repository/user.repository.js';
 
@@ -42,12 +45,16 @@ const repositories = [
   NotificationRepository,
   PatientRepository,
   ReportRepository,
+  RefreshTokenRepository,
+  RefreshTokenRevocationRepository,
 ];
 
 @Module({
   imports: [
     MongooseModule.forFeature([
       { name: User.name, schema: UserSchema },
+      { name: RefreshToken.name, schema: RefreshTokenSchema },
+      { name: RefreshTokenRevocation.name, schema: RefreshTokenRevocationSchema },
       { name: Analysis.name, schema: AnalysisSchema },
       { name: Appointment.name, schema: AppointmentSchema },
       { name: Conversation.name, schema: ConversationSchema },
