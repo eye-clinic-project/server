@@ -2516,6 +2516,31 @@
           "response": []
         },
         {
+          "name": "Send analysis to Stage 2",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-language",
+                "value": "{{language}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/analysis/{{analysisId}}/stage2",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "analysis",
+                "{{analysisId}}",
+                "stage2"
+              ]
+            },
+            "description": "Queues DR grading for an analysis whose Stage 1 is completed, or retries a failed Stage 2. Poll GET /analysis/{id} until `stage2.status` is `completed` or `failed`.\n\n**Roles:** doctor"
+          },
+          "response": []
+        },
+        {
           "name": "Delete analysis",
           "request": {
             "method": "DELETE",
@@ -2582,6 +2607,32 @@
               "path": [
                 "analysis",
                 "{{analysisId}}",
+                "grad-cam"
+              ]
+            },
+            "description": "**Roles:** doctor"
+          },
+          "response": []
+        },
+        {
+          "name": "Get Stage 2 Grad-CAM heatmap",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-language",
+                "value": "{{language}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/analysis/{{analysisId}}/stage2/grad-cam",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "analysis",
+                "{{analysisId}}",
+                "stage2",
                 "grad-cam"
               ]
             },

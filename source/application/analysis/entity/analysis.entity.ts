@@ -1,6 +1,6 @@
 import type { Types } from 'mongoose';
 
-import { AnalysisMode, type AnalysisStatus, type DRLevel, type EyeSide, type Stage1Status, DR_LEVEL_LABELS } from '../../../dependencies/enum/database.enum.js';
+import { AnalysisMode, AnalysisStatus, type DRLevel, type EyeSide, type Stage1Status, DR_LEVEL_LABELS } from '../../../dependencies/enum/database.enum.js';
 import type { IAnalysisFinding, IAnalysisHistoryEntry } from '../../../dependencies/interface/database.interface.js';
 import { toUserRefEntity, type UserRefEntity } from './user-ref.entity.js';
 import type { AnalysisView } from '../type/analysis.type.js';
@@ -30,6 +30,12 @@ export type AnalysisStage1Entity = {
 };
 
 export type AnalysisStage2Entity = {
+  /** null when Stage 2 has not run and was not requested. */
+  status: AnalysisStatus | null;
+  error: string | null;
+  hasGradCam: boolean;
+  modelVersion: string | null;
+  completedAt: Date | null;
   available: boolean;
   predictedLevel: DRLevel | null;
   label: string | null;
@@ -96,6 +102,12 @@ export const toAnalysisEntity = (analysis: AnalysisView): AnalysisEntity => {
       findings,
     },
     {
+      // A grade without its own status came from the upload run itself (mode full or stage2).
+      status: analysis.stage2Status ?? (level !== null ? AnalysisStatus.COMPLETED : null),
+      error: Localize.text(analysis.stage2Error ?? null) ?? null,
+      hasGradCam: !!analysis.stage2GradCamKey,
+      modelVersion: analysis.stage2ModelVersion ?? (level !== null ? (analysis.modelVersion ?? null) : null),
+      completedAt: analysis.stage2CompletedAt ?? (level !== null ? (analysis.completedAt ?? null) : null),
       available: level !== null,
       predictedLevel: level,
       label: level !== null ? DR_LEVEL_LABELS[level] : null,

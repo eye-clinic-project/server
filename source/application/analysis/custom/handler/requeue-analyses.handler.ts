@@ -3,16 +3,20 @@ import { Types } from 'mongoose';
 
 import { AnalysisRepository } from '../../../../database/repository/analysis.repository.js';
 import { AnalysisStatus } from '../../../../dependencies/enum/database.enum.js';
-import { RequeueAnalysesCommand } from '../command/requeue-analyses.command.js';
+import { RequeueAnalysesCommand, type RequeuedAnalyses } from '../command/requeue-analyses.command.js';
 
 @CommandHandler(RequeueAnalysesCommand)
 export class RequeueAnalysesHandler implements ICommandHandler<RequeueAnalysesCommand> {
   constructor(private readonly analysisRepository: AnalysisRepository) {}
 
-  async execute(): Promise<Types.ObjectId[]> {
-    await this.analysisRepository.updateMany({ filter: { status: AnalysisStatus.PROCESSING }, update: { $set: { status: AnalysisStatus.PENDING } } });
+  async execute(): Promise<RequeuedAnalyses> {
+    return { analyses: await this.requeue('status'), stage2: await this.requeue('stage2Status') };
+  }
+
+  private async requeue(field: 'status' | 'stage2Status'): Promise<Types.ObjectId[]> {
+    await this.analysisRepository.updateMany({ filter: { [field]: AnalysisStatus.PROCESSING }, update: { $set: { [field]: AnalysisStatus.PENDING } } });
     const pending: { _id: Types.ObjectId }[] = await this.analysisRepository.find({
-      filter: { status: AnalysisStatus.PENDING },
+      filter: { [field]: AnalysisStatus.PENDING },
       projection: { _id: 1 },
       options: { lean: true, sort: { createdAt: 1 } },
     });

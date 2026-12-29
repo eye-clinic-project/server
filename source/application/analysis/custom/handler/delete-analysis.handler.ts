@@ -25,7 +25,7 @@ export class DeleteAnalysisHandler implements ICommandHandler<DeleteAnalysisComm
     await this.analysisRepository.deleteOne({ filter: { _id: analysisId } });
     await this.doctorReviewRepository.deleteMany({ filter: { analysis: analysisId } });
 
-    const keys = analysis.gradCamKey ? [analysis.gradCamKey] : [];
+    const keys = [analysis.gradCamKey, analysis.stage2GradCamKey].filter((key) => typeof key === 'string');
     const stillUsed = await this.analysisRepository.findOne({ filter: { image: analysis.image }, projection: { _id: 1 }, options: { lean: true } });
     if (!stillUsed) {
       const image: { storageKey?: string } | null = await this.fundusImageRepository.findById({

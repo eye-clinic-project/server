@@ -12,6 +12,7 @@ import { IsPatientAssignedQuery } from '../patient/custom/query/is-patient-assig
 import { CreateAnalysisCommand } from './custom/command/create-analysis.command.js';
 import { CreateReviewCommand } from './custom/command/create-review.command.js';
 import { DeleteAnalysisCommand } from './custom/command/delete-analysis.command.js';
+import { RequestStage2Command } from './custom/command/request-stage2.command.js';
 import { RetryAnalysisCommand } from './custom/command/retry-analysis.command.js';
 import { UpdateReviewCommand } from './custom/command/update-review.command.js';
 import { FindAnalysisQuery } from './custom/query/find-analysis.query.js';
@@ -27,6 +28,7 @@ import type { AnalysisView, Page } from './type/analysis.type.js';
 import { ReviewEntity, toReviewEntity } from './entity/review.entity.js';
 import { ANALYSIS_DELETED_EVENT, AnalysisDeletedEvent } from './event/analysis-deleted.event.js';
 import { ANALYSIS_REQUESTED_EVENT, AnalysisRequestedEvent } from './event/analysis-requested.event.js';
+import { STAGE2_REQUESTED_EVENT, Stage2RequestedEvent } from './event/stage2-requested.event.js';
 
 @Injectable()
 export class AnalysisService {
@@ -104,9 +106,20 @@ export class AnalysisService {
     return toAnalysisEntity(await this.findOwned(doctor, analysisId));
   }
 
+  /** Sends an analysis whose Stage 1 is done to Stage 2 (DR grading). Also retries a failed Stage 2. */
+  async requestStage2(doctor: IUser, analysisId: Types.ObjectId): Promise<AnalysisEntity> {
+    const analysis = await this.findOwned(doctor, analysisId);
+    if (analysis.status !== AnalysisStatus.COMPLETED) throw new BadRequestException('Only completed analyses can be sent to Stage 2');
+    if (typeof analysis.predictedLevel === 'number') throw new ConflictException('This analysis already has a Stage 2 grade');
+    const requested = await this.commandBus.execute(new RequestStage2Command(analysisId, idOf(doctor)));
+    if (!requested) throw new ConflictException('This analysis is already being processed');
+    this.eventEmitter.emit(STAGE2_REQUESTED_EVENT, new Stage2RequestedEvent(analysisId.toString()));
+    return toAnalysisEntity(await this.findOwned(doctor, analysisId));
+  }
+
   async remove(doctor: IUser, analysisId: Types.ObjectId): Promise<void> {
     const analysis = await this.findOwned(doctor, analysisId);
-    if (analysis.status === AnalysisStatus.PROCESSING) throw new ConflictException('This analysis is already being processed');
+    if ([analysis.status, analysis.stage2Status].includes(AnalysisStatus.PROCESSING)) throw new ConflictException('This analysis is already being processed');
     if (await this.queryBus.execute(new FindReportByAnalysisQuery(analysisId)))
       throw new ConflictException('Delete the reports generated from this analysis first');
 
@@ -124,6 +137,12 @@ export class AnalysisService {
     const analysis = await this.findOwned(doctor, analysisId);
     if (!analysis.gradCamKey) throw new NotFoundException('Grad-CAM heatmap is not available for this analysis');
     return analysis.gradCamKey;
+  }
+
+  async stage2GradCamKey(doctor: IUser, analysisId: Types.ObjectId): Promise<string> {
+    const analysis = await this.findOwned(doctor, analysisId);
+    if (!analysis.stage2GradCamKey) throw new NotFoundException('Grad-CAM heatmap is not available for this analysis');
+    return analysis.stage2GradCamKey;
   }
 
   async getReview(doctor: IUser, analysisId: Types.ObjectId): Promise<ReviewEntity> {

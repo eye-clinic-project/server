@@ -4094,6 +4094,79 @@
         }
       }
     },
+    "/analysis/{id}/stage2": {
+      "post": {
+        "tags": [
+          "Analysis"
+        ],
+        "summary": "Send analysis to Stage 2",
+        "operationId": "sendAnalysisToStage2",
+        "description": "Queues DR grading for an analysis whose Stage 1 is completed, or retries a failed Stage 2. Poll GET /analysis/{id} until `stage2.status` is `completed` or `failed`.\n\n**Roles:** doctor",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Analysis id",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{24}$",
+              "example": "665f1c2e9b1e8a0012ab34cd"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Language"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string",
+                      "example": "Request completed successfully"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Analysis"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
     "/analysis/{id}/image": {
       "get": {
         "tags": [
@@ -4166,6 +4239,65 @@
         ],
         "summary": "Get Grad-CAM heatmap",
         "operationId": "getGradCAMHeatmap",
+        "description": "**Roles:** doctor",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Analysis id",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{24}$",
+              "example": "665f1c2e9b1e8a0012ab34cd"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Language"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/analysis/{id}/stage2/grad-cam": {
+      "get": {
+        "tags": [
+          "Analysis"
+        ],
+        "summary": "Get Stage 2 Grad-CAM heatmap",
+        "operationId": "getStage2GradCAMHeatmap",
         "description": "**Roles:** doctor",
         "security": [
           {
@@ -7397,9 +7529,38 @@
           "stage2": {
             "type": "object",
             "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "processing",
+                  "completed",
+                  "failed"
+                ],
+                "description": "null when Stage 2 has not run and was not requested",
+                "nullable": true
+              },
+              "error": {
+                "type": "string",
+                "description": "Why Stage 2 failed (translated)",
+                "nullable": true
+              },
+              "hasGradCam": {
+                "type": "boolean",
+                "description": "Heatmap available at /analysis/{id}/stage2/grad-cam"
+              },
+              "modelVersion": {
+                "type": "string",
+                "nullable": true
+              },
+              "completedAt": {
+                "type": "string",
+                "format": "date-time",
+                "nullable": true
+              },
               "available": {
                 "type": "boolean",
-                "description": "false until the grading model is deployed"
+                "description": "true once there is a grade"
               },
               "predictedLevel": {
                 "type": "integer",

@@ -191,6 +191,11 @@ export interface IAnalysis extends Timestamps {
   probabilities?: number[];
   findings?: IAnalysisFinding[];
   gradCamKey?: string | null;
+  stage2Status?: AnalysisStatus | null;
+  stage2Error?: string | null;
+  stage2GradCamKey?: string | null;
+  stage2ModelVersion?: string | null;
+  stage2CompletedAt?: Date | null;
   modelVersion?: string | null;
   isMock?: boolean;
   error?: string | null;
@@ -270,21 +275,4 @@ export interface IReport extends Timestamps {
   viewedAt?: Date | null;
   pdfKey?: string | null;
   pdfSize?: number | null;
-}
-
-export interface IRefreshToken {
-  _id: string;
-  familyId: string;
-  userId: string;
-  createdAt: Date;
-  expiresAt: Date;
-  familyExpiresAt: Date;
-  usedAt?: Date | null;
-  claims?: Record<string, unknown> | null;
-}
-
-export interface IRefreshTokenRevocation {
-  _id: string;
-  revokedAt: Date;
-  familyExpiresAt: Date;
 }

@@ -11,6 +11,7 @@ import { ANALYSIS_REQUESTED_EVENT, AnalysisRequestedEvent } from './analysis-req
 import { LoggerService } from '../../../dependencies/service/logger.service.js';
 import { REPORT_DELETED_EVENT, ReportDeletedEvent } from './report-deleted.event.js';
 import { REPORT_SENT_EVENT, ReportSentEvent } from './report-sent.event.js';
+import { STAGE2_REQUESTED_EVENT, Stage2RequestedEvent } from './stage2-requested.event.js';
 
 @Injectable()
 export class AnalysisListener implements OnApplicationBootstrap {
@@ -24,14 +25,22 @@ export class AnalysisListener implements OnApplicationBootstrap {
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
-    const pending = await this.commandBus.execute(new RequeueAnalysesCommand());
-    if (pending.length) this.logger.log(`Resuming ${pending.length} pending analyses`);
-    await Promise.all(pending.map((analysisId) => this.enqueueAnalysis(analysisId.toString())));
+    const { analyses, stage2 } = await this.commandBus.execute(new RequeueAnalysesCommand());
+    if (analyses.length || stage2.length) this.logger.log(`Resuming ${analyses.length} pending analyses and ${stage2.length} Stage 2 runs`);
+    await Promise.all([
+      ...analyses.map((analysisId) => this.enqueueAnalysis(AnalysisJob.RUN_ANALYSIS, analysisId.toString())),
+      ...stage2.map((analysisId) => this.enqueueAnalysis(AnalysisJob.RUN_STAGE2, analysisId.toString())),
+    ]);
   }
 
   @OnEvent(ANALYSIS_REQUESTED_EVENT)
   handleAnalysisRequested({ analysisId }: AnalysisRequestedEvent): Promise<void> {
-    return this.enqueueAnalysis(analysisId);
+    return this.enqueueAnalysis(AnalysisJob.RUN_ANALYSIS, analysisId);
+  }
+
+  @OnEvent(STAGE2_REQUESTED_EVENT)
+  handleStage2Requested({ analysisId }: Stage2RequestedEvent): Promise<void> {
+    return this.enqueueAnalysis(AnalysisJob.RUN_STAGE2, analysisId);
   }
 
   @OnEvent(ANALYSIS_DELETED_EVENT)
@@ -49,13 +58,9 @@ export class AnalysisListener implements OnApplicationBootstrap {
     if (pdfKey) await this.enqueueTask(AnalysisTaskJob.DELETE_FILES, { keys: [pdfKey] });
   }
 
-  private async enqueueAnalysis(analysisId: string): Promise<void> {
+  private async enqueueAnalysis(name: AnalysisJob, analysisId: string): Promise<void> {
     try {
-      await this.analysisQueue.add(
-        AnalysisJob.RUN_ANALYSIS,
-        { analysisId },
-        { attempts: 1, deduplication: { id: `${AnalysisJob.RUN_ANALYSIS}-${analysisId}` } },
-      );
+      await this.analysisQueue.add(name, { analysisId }, { attempts: 1, deduplication: { id: `${name}-${analysisId}` } });
     } catch (error: unknown) {
       this.loggerService.warn(error);
     }

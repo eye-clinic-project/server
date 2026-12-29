@@ -80,6 +80,12 @@ export class AnalysisController {
     return this.analysisService.retry(user, id);
   }
 
+  @Post(':id/stage2')
+  @HttpCode(HttpStatus.ACCEPTED)
+  requestStage2(@User() user: IUser, @Param('id', ParseObjectIdPipe) id: Types.ObjectId): Promise<AnalysisEntity> {
+    return this.analysisService.requestStage2(user, id);
+  }
+
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
   remove(@User() user: IUser, @Param('id', ParseObjectIdPipe) id: Types.ObjectId): Promise<void> {
@@ -95,6 +101,12 @@ export class AnalysisController {
   @Get(':id/grad-cam')
   async gradCam(@User() user: IUser, @Param('id', ParseObjectIdPipe) id: Types.ObjectId, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
     const key = await this.analysisService.gradCamKey(user, id);
+    return serveFile(this.analysisService.storage, key, { req, res, disposition: 'inline', cacheControl: 'private, max-age=3600' });
+  }
+
+  @Get(':id/stage2/grad-cam')
+  async stage2GradCam(@User() user: IUser, @Param('id', ParseObjectIdPipe) id: Types.ObjectId, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const key = await this.analysisService.stage2GradCamKey(user, id);
     return serveFile(this.analysisService.storage, key, { req, res, disposition: 'inline', cacheControl: 'private, max-age=3600' });
   }
 

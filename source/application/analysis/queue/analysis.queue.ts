@@ -10,8 +10,11 @@ import { Localize } from '../../../dependencies/language/localize.js';
 import { NotificationService } from '../../../dependencies/service/notification.service.js';
 import { AiError, AiService, sha256 } from '../ai.service.js';
 import { ClaimAnalysisCommand } from '../custom/command/claim-analysis.command.js';
+import { ClaimStage2Command } from '../custom/command/claim-stage2.command.js';
 import { CompleteAnalysisCommand } from '../custom/command/complete-analysis.command.js';
+import { CompleteStage2Command } from '../custom/command/complete-stage2.command.js';
 import { FailAnalysisCommand } from '../custom/command/fail-analysis.command.js';
+import { FailStage2Command } from '../custom/command/fail-stage2.command.js';
 import type { AnalysisView } from '../type/analysis.type.js';
 
 export const ANALYSIS_QUEUE = 'analysis';
@@ -21,6 +24,7 @@ const GENERIC_FAILURE = 'The AI analysis failed. Please retry.';
 
 export enum AnalysisJob {
   RUN_ANALYSIS = 'run-analysis',
+  RUN_STAGE2 = 'run-stage2',
 }
 
 export enum AnalysisTaskJob {
@@ -73,6 +77,9 @@ export class AnalysisProcessor extends WorkerHost {
       case AnalysisJob.RUN_ANALYSIS:
         await this.run(new Types.ObjectId(job.data.analysisId));
         break;
+      case AnalysisJob.RUN_STAGE2:
+        await this.runStage2(new Types.ObjectId(job.data.analysisId));
+        break;
     }
   }
 
@@ -89,11 +96,36 @@ export class AnalysisProcessor extends WorkerHost {
       await this.commandBus.execute(new CompleteAnalysisCommand(analysisId, prediction, gradCamKey));
       await this.notifyDoctor(analysis, 'analysisCompleted');
     } catch (error) {
-      const message = error instanceof AiError ? error.message : GENERIC_FAILURE;
-      if (!(error instanceof AiError)) this.logger.error(`Analysis ${analysisId.toString()} failed: ${(error as Error).message}`);
+      const message = this.failureMessage(analysisId, error);
       await this.commandBus.execute(new FailAnalysisCommand(analysisId, message));
       await this.notifyDoctor(analysis, 'analysisFailed', message);
     }
+  }
+
+  /** Grades an analysis whose Stage 1 is already completed. A failure here leaves the Stage-1 result untouched. */
+  private async runStage2(analysisId: Types.ObjectId): Promise<void> {
+    const analysis = await this.commandBus.execute(new ClaimStage2Command(analysisId));
+    if (!analysis) return;
+
+    try {
+      const image = await this.loadImage(analysis);
+      const prediction = await this.aiService.predict(image, analysis.image!.mimeType, analysis.image!.sha256, AnalysisMode.STAGE2);
+      const gradCamKey = prediction.gradCamPng ? `analyses/${analysisId.toString()}/stage2-grad-cam.png` : null;
+      if (gradCamKey && prediction.gradCamPng) await this.disk.put(gradCamKey, prediction.gradCamPng, { contentType: 'image/png' });
+
+      await this.commandBus.execute(new CompleteStage2Command(analysisId, prediction, gradCamKey));
+      await this.notifyDoctor(analysis, 'analysisCompleted');
+    } catch (error) {
+      const message = this.failureMessage(analysisId, error);
+      await this.commandBus.execute(new FailStage2Command(analysisId, message));
+      await this.notifyDoctor(analysis, 'analysisFailed', message);
+    }
+  }
+
+  private failureMessage(analysisId: Types.ObjectId, error: unknown): string {
+    if (error instanceof AiError) return error.message;
+    this.logger.error(`Analysis ${analysisId.toString()} failed: ${(error as Error).message}`);
+    return GENERIC_FAILURE;
   }
 
   private async loadImage(analysis: AnalysisView): Promise<Buffer> {

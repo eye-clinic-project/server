@@ -110,6 +110,23 @@ export class Analysis {
   @Prop({ type: String, default: null })
   gradCamKey?: string | null;
 
+  /** Progress of a Stage-2 run requested after Stage 1 completed; null when none was requested. */
+  @Prop({ type: String, enum: [...Object.values(AnalysisStatus), null], default: null })
+  stage2Status?: AnalysisStatus | null;
+
+  @Prop({ type: String, default: null })
+  stage2Error?: string | null;
+
+  /** Storage key of the Grad-CAM PNG from that Stage-2 run (private disk). */
+  @Prop({ type: String, default: null })
+  stage2GradCamKey?: string | null;
+
+  @Prop({ type: String, default: null })
+  stage2ModelVersion?: string | null;
+
+  @Prop({ type: Date, default: null })
+  stage2CompletedAt?: Date | null;
+
   @Prop({ type: String, default: null })
   modelVersion?: string | null;
 
